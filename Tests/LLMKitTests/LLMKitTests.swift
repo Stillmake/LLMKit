@@ -974,4 +974,60 @@ final class StubSSEURLProtocol: URLProtocol, @unchecked Sendable {
         #expect(message.stopReason == .error)
         #expect(message.errorMessage == "Google prompt blocked: SAFETY. Safety rating: HARM_CATEGORY_DANGEROUS_CONTENT (HIGH)")
     }
+
+    @Test func googlePreservesURLSafeBase64ThoughtSignatures() async throws {
+        StubSSEURLProtocol.payload = #"""
+            data: {"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]},"finishReason":"STOP"}]}
+
+            """#
+        let model = Model(
+            id: "gemini-3-pro", api: .googleGenerativeAI, provider: "google",
+            baseURL: "https://generativelanguage.googleapis.com/v1beta", reasoning: true)
+        let urlSafeSig = "AY89a18tFAnVDb0ig_7rIyoV"
+        var previous = AssistantMessage(model: model)
+        previous.stopReason = .toolUse
+        previous.content = [.toolCall(ToolCall(id: "call_1", name: "lookup", arguments: [:], thoughtSignature: urlSafeSig))]
+        let result = ToolResultMessage(toolCallId: "call_1", toolName: "lookup", content: [.text(TextContent("found"))])
+        let history = Context(messages: [.user(UserMessage("hi")), .assistant(previous), .toolResult(result)])
+        _ = try await send(model, context: history, options: StreamOptions(apiKey: "key"))
+        let request = try StubSSEURLProtocol.capturedJSON()
+        let modelParts = request["contents"]?.arrayValue?.first { $0["role"] == "model" }?["parts"]?.arrayValue
+        #expect(modelParts?.first?["thoughtSignature"] == .string(urlSafeSig))
+    }
+
+    @Test(arguments: ["end_turn", "OTHER", "SAFETY"])
+    func openRouterKeepsNonMalformedEmptyStopsAsStop(nativeReason: String) async throws {
+        StubSSEURLProtocol.payload = """
+            data: {"choices":[{"delta":{},"native_finish_reason":"\(nativeReason)","finish_reason":"stop"}]}
+
+            """
+        let model = Model(id: "m", api: .openAICompletions, provider: "openrouter", baseURL: "https://openrouter.ai/api/v1")
+        let message = try await send(model, context: context, options: StreamOptions())
+        #expect(message.stopReason == .stop)
+        #expect(message.rawStopReason == "stop.\(nativeReason)")
+        #expect(message.errorMessage == nil)
+    }
+
+    @Test func chatCompletionsNormalizesSignatureOnlyAndDistinctIndexReasoningDetails() async throws {
+        StubSSEURLProtocol.payload = #"""
+            data: {"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","index":0,"text":"","signature":"S0","format":"anthropic-claude-v1"}]}}]}
+
+            data: {"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","index":1,"text":"Checking.","format":"anthropic-claude-v1"}]}}]}
+
+            data: {"choices":[{"delta":{"reasoning_details":[{"type":"reasoning.text","index":1,"signature":"S1","format":"anthropic-claude-v1"}]}}]}
+
+            data: {"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}
+
+            """#
+        let model = Model(id: "m", api: .openAICompletions, provider: "openrouter", baseURL: "https://openrouter.ai/api/v1")
+        let message = try await send(model, context: context, options: StreamOptions())
+        let history = Context(messages: context.messages + [.assistant(message), .user(UserMessage("next"))])
+        _ = try await send(model, context: history, options: StreamOptions())
+        let request = try StubSSEURLProtocol.capturedJSON()
+        let replay = try #require(request["messages"]?.arrayValue?.first { $0["role"] == "assistant" })
+        #expect(replay["reasoning_details"] == [
+            ["type": "reasoning.text", "index": 0, "text": "", "signature": "S0", "format": "anthropic-claude-v1"],
+            ["type": "reasoning.text", "index": 1, "text": "Checking.", "signature": "S1", "format": "anthropic-claude-v1"],
+        ])
+    }
 }

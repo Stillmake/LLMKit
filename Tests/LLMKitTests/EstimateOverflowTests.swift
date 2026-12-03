@@ -48,6 +48,7 @@ import Testing
         // Examples from upstream overflow tests and the provider examples in overflow.ts.
         let samples = [
             "prompt is too long: 213462 tokens > 200000 maximum", "Prompt exceeds max length", "request_too_large",
+            #"400: {"message":"Upstream request failed: [invalid_request_error] decoded body exceeds 50331648 bytes"}"#,
             "input is too long for requested model", "Your input exceeds the context window of this model",
             "Requested token count exceeds the model's maximum context length of 131072 tokens", "Context Window exceeded for given call",
             "input token count (1196265) exceeds the maximum", "maximum prompt length is 131072", "reduce the length of the messages",

@@ -7,11 +7,14 @@ enum OpenAICompletionsReasoning {
     /// Stream fields in priority order. Some providers duplicate the same text under multiple names.
     static let fields = ["reasoning_content", "reasoning", "reasoning_text"]
 
-    static func isReasoningDetail(_ detail: JSONObject) -> Bool {
-        let commonFieldsValid = (detail["id"].map { $0 == .null || $0.stringValue != nil } ?? true)
+    private static func hasValidCommonFields(_ detail: JSONObject) -> Bool {
+        (detail["id"].map { $0 == .null || $0.stringValue != nil } ?? true)
             && (detail["format"].map { $0.stringValue != nil } ?? true)
             && (detail["index"].map { $0.doubleValue != nil } ?? true)
-        guard commonFieldsValid else { return false }
+    }
+
+    static func isReasoningDetail(_ detail: JSONObject) -> Bool {
+        guard hasValidCommonFields(detail) else { return false }
         switch detail["type"]?.stringValue {
         case "reasoning.summary": return detail["summary"]?.stringValue != nil
         case "reasoning.encrypted": return detail["data"]?.stringValue != nil
@@ -19,5 +22,18 @@ enum OpenAICompletionsReasoning {
             return detail["text"]?.stringValue != nil && (detail["signature"].map { $0 == .null || $0.stringValue != nil } ?? true)
         default: return false
         }
+    }
+
+    /// Validates a streamed `reasoning_details` delta, normalizing signature-only `reasoning.text` deltas to `text: ""`.
+    static func parseReasoningDetail(_ detail: JSONObject) -> JSONObject? {
+        if isReasoningDetail(detail) { return detail }
+        guard hasValidCommonFields(detail),
+            detail["type"]?.stringValue == "reasoning.text",
+            detail["text"] == nil || detail["text"] == .null,
+            let signature = detail["signature"]?.stringValue, !signature.isEmpty
+        else { return nil }
+        var normalized = detail
+        normalized["text"] = ""
+        return normalized
     }
 }

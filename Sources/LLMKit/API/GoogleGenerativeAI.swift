@@ -85,11 +85,11 @@ enum GoogleGenerativeAI {
                 if !parts.isEmpty { contents.append(["role": "user", "parts": .array(parts)]) }
 
             case .assistant(let assistant):
-                // Signatures are only valid for the model that produced them, and must be base64.
+                // Signatures are only valid for the model that produced them, and must be standard or URL-safe base64.
                 let isSameModel = assistant.provider == model.provider && assistant.model == model.id
                 func validSignature(_ signature: String?) -> String? {
                     guard isSameModel, let signature, !signature.isEmpty, signature.count % 4 == 0,
-                        signature.wholeMatch(of: /[A-Za-z0-9+\/]+={0,2}/) != nil
+                        signature.wholeMatch(of: /[A-Za-z0-9+\/_-]+={0,2}/) != nil
                     else { return nil }
                     return signature
                 }

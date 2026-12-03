@@ -61,7 +61,7 @@ public struct ClientAttribution: Codable, Sendable, Hashable {
 /// How LLMKit identifies the calling app to providers. Ports pi-ai's `utils/identity.ts`. Every field is
 /// optional; absent fields use pi-ai's defaults: a detailed `User-Agent` with pi-ai's version and no attribution headers.
 public struct ClientIdentity: Codable, Sendable, Hashable {
-    static let portedPiAIVersion = "1.7.0"
+    static let portedPiAIVersion = "1.8.0"
 
     /// Default: `.detailed`.
     public var userAgent: UserAgentMode?

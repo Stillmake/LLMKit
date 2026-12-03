@@ -1,7 +1,22 @@
 # AGENTS.md
 
-- When syncing with pi-ai, record the pi-mono release tag you ported from in `README.md` ("Syncing with pi-ai"), so the next sync can diff from that tag to find what changed.
-- LLMKit release tags are independent of pi-mono versions. Use the release date as `YYYY.M.D` with no zero padding (for example `2026.11.15`); never reuse a pi-ai version number as an LLMKit tag.
-- Run `swift build` once a change is complete, not after every intermediate edit.
-- Keep the port's structure parallel to pi-ai: adapters under `Sources/LLMKit/API/` mirror `packages/ai/src/api/`, and login flows under `Sources/LLMKit/Auth/Providers/` mirror `packages/ai/src/auth/oauth/`, one file per upstream file, keeping upstream's constants and error messages.
-- Use `Scripts/sync-catalog.py` to update the catalog pin and provider metadata. Pass `--refresh-builtin` to regenerate the bundled snapshot when offline behavior depends on catalog changes.
+## Build & release
+
+- Run `swift build` once a change is complete, not after every intermediate edit. Run `swift test` before committing a sync.
+- Never reuse a pi-ai version number as an LLMKit release tag; tag releases by date as `YYYY.M.D` with no zero padding.
+
+## Syncing with pi-ai
+
+- Keep only the current upstream snapshot in the git-ignored `vendor/` folder (`vendor/pi-mono` updated in place via git, `vendor/pi-ai` replaced in place on each sync):
+
+  ```sh
+  git clone https://github.com/badlogic/pi-mono vendor/pi-mono   # later: git -C vendor/pi-mono pull --tags
+  git -C vendor/pi-mono diff <ported tag> HEAD -- packages/ai/src
+
+  rm -rf vendor/pi-ai && mkdir -p vendor/pi-ai && (cd vendor/pi-ai && npm pack @earendil-works/pi-ai@<version> && tar xzf *.tgz && rm -f *.tgz)
+  Scripts/sync-catalog.py vendor/pi-ai/package/dist/providers/data
+  ```
+
+- Port upstream changes file-for-file: adapters under `Sources/LLMKit/API/` mirror `packages/ai/src/api/`, and login flows under `Sources/LLMKit/Auth/Providers/` mirror `packages/ai/src/auth/oauth/`, keeping upstream's constants and error messages.
+- Update `ClientIdentity.portedPiAIVersion` when porting adapter code, and record the ported `pi-mono` tag in `README.md` ("Versioning") so the next sync can diff from it.
+- Pass `--refresh-builtin` to `Scripts/sync-catalog.py` to regenerate `models.json.deflate` when an adapter fix relies on new `compat` or `thinkingLevelMap` values, when new Copilot models need login-time enablement, or when shipping important model changes for offline use. Add any provider missing from models.dev to `PROVIDER_OVERRIDES` in `Scripts/sync-catalog.py`.

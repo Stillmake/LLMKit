@@ -198,19 +198,27 @@ enum OpenAICompletions {
             }
 
             // OpenRouter streams structured reasoning replay data as deltas: consecutive text and
-            // summary entries merge into one logical entry; encrypted entries stay discrete.
+            // summary entries for the same index merge into one logical entry; entries with a
+            // different index and encrypted entries stay discrete.
             for detail in delta["reasoning_details"]?.arrayValue ?? [] {
-                guard case .object(let entry) = detail, OpenAICompletionsReasoning.isReasoningDetail(entry) else { continue }
+                guard case .object(let rawEntry) = detail,
+                    let entry = OpenAICompletionsReasoning.parseReasoningDetail(rawEntry)
+                else { continue }
                 if thinkingBlock == nil { thinkingBlock = builder.openThinking() }
                 let mergeKey: String? = switch entry["type"]?.stringValue {
                 case "reasoning.text": "text"
                 case "reasoning.summary": "summary"
                 default: nil
                 }
-                if let mergeKey, var last = reasoningDetails.last, last["type"] == entry["type"] {
+                if let mergeKey, var last = reasoningDetails.last,
+                    last["index"] == nil || entry["index"] == nil || last["index"] == entry["index"],
+                    last["type"] == entry["type"]
+                {
                     last[mergeKey] = .string((last[mergeKey]?.stringValue ?? "") + (entry[mergeKey]?.stringValue ?? ""))
-                    if mergeKey == "text", (last["signature"]?.stringValue ?? "").isEmpty, let signature = entry["signature"] {
-                        last["signature"] = signature
+                    if mergeKey == "text", (last["signature"]?.stringValue ?? "").isEmpty,
+                        let signature = entry["signature"]?.stringValue, !signature.isEmpty
+                    {
+                        last["signature"] = .string(signature)
                     }
                     for key in ["id", "index"] where last[key] == nil || last[key] == .null {
                         last[key] = entry[key]
@@ -260,8 +268,7 @@ enum OpenAICompletions {
                 }
             }
             if builder.message.stopReason == .stop,
-                !["stop", "end_turn", "stop_sequence", "eos", "complete", "completed", "pause_turn", "compaction", "end_of_stream"]
-                    .contains(nativeFinishReason.lowercased()),
+                nativeFinishReason.lowercased() == "malformed_response",
                 !builder.blocks.contains(where: { $0.kind == .toolCall || ($0.kind == .text && !$0.text.allSatisfy(\.isWhitespace)) })
             {
                 builder.message.stopReason = .error

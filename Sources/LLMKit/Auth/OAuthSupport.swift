@@ -235,8 +235,10 @@ private func take<V>(_ value: inout V?) -> V? {
 final class OAuthCallbackServer<T: Sendable>: @unchecked Sendable {
     private struct State {
         var claimed = false
+        var closed = false
         var result: Result<T?, any Error>?
         var waiter: CheckedContinuation<T?, any Error>?
+        var idleConnections: [ObjectIdentifier: NWConnection] = [:]
     }
 
     let redirectURI: String
@@ -286,6 +288,12 @@ final class OAuthCallbackServer<T: Sendable>: @unchecked Sendable {
         }
         listener.newConnectionHandler = { [weak server] connection in
             guard let server else { return connection.cancel() }
+            let accepted = server.state.withLock { state -> Bool in
+                guard !state.closed else { return false }
+                state.idleConnections[ObjectIdentifier(connection)] = connection
+                return true
+            }
+            guard accepted else { return connection.cancel() }
             connection.start(queue: queue)
             server.receive(connection, buffer: Data()) { target in
                 guard let components = URLComponents(string: "http://localhost" + target), components.path == path else {
@@ -332,7 +340,16 @@ final class OAuthCallbackServer<T: Sendable>: @unchecked Sendable {
         self.listener = listener
     }
 
-    deinit { listener.cancel() }
+    deinit {
+        let idle = state.withLock { state -> [NWConnection] in
+            state.closed = true
+            let connections = Array(state.idleConnections.values)
+            state.idleConnections.removeAll()
+            return connections
+        }
+        listener.cancel()
+        for connection in idle { connection.cancel() }
+    }
 
     /// The value `complete` returned, or `nil` after `cancel()`. Throws when the provider redirects
     /// with an error, `complete` fails, the timeout elapses, or the waiting task is cancelled.
@@ -357,7 +374,16 @@ final class OAuthCallbackServer<T: Sendable>: @unchecked Sendable {
 
     func close() {
         finish(.failure(LLMError.auth("OAuth callback server closed")))
+        // Drop spare preconnect / keep-alive sockets that have not sent a request so a later login
+        // on the same port cannot arrive on this closed server and fail with "State mismatch.".
+        let idle = state.withLock { state -> [NWConnection] in
+            state.closed = true
+            let connections = Array(state.idleConnections.values)
+            state.idleConnections.removeAll()
+            return connections
+        }
         listener.cancel()
+        for connection in idle { connection.cancel() }
     }
 
     private func finish(_ result: Result<T?, any Error>) {
@@ -374,10 +400,18 @@ final class OAuthCallbackServer<T: Sendable>: @unchecked Sendable {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, isComplete, error in
             var buffer = buffer
             if let data { buffer.append(data) }
-            guard let self, error == nil, buffer.count < 65536 else { return connection.cancel() }
-            guard let head = buffer.range(of: Data("\r\n\r\n".utf8)).map({ String(decoding: buffer[..<$0.lowerBound], as: UTF8.self) }) else {
-                return isComplete ? connection.cancel() : self.receive(connection, buffer: buffer, handle: handle)
+            guard let self, error == nil, buffer.count < 65536 else {
+                self?.state.withLock { _ = $0.idleConnections.removeValue(forKey: ObjectIdentifier(connection)) }
+                return connection.cancel()
             }
+            guard let head = buffer.range(of: Data("\r\n\r\n".utf8)).map({ String(decoding: buffer[..<$0.lowerBound], as: UTF8.self) }) else {
+                if isComplete {
+                    self.state.withLock { _ = $0.idleConnections.removeValue(forKey: ObjectIdentifier(connection)) }
+                    return connection.cancel()
+                }
+                return self.receive(connection, buffer: buffer, handle: handle)
+            }
+            self.state.withLock { _ = $0.idleConnections.removeValue(forKey: ObjectIdentifier(connection)) }
             let requestLine = head.prefix { $0 != "\r" }.split(separator: " ")
             Task {
                 let (status, html) = requestLine.count >= 2 && requestLine[0] == "GET"
