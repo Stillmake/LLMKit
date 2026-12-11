@@ -14,6 +14,9 @@ private let nonRetryableProviderLimitErrorPattern = try! NSRegularExpression(
         #"subscription_sharing_usage_limit_exceeded"#,
         #"subscription_sharing_workplace_individual_usage_limit_exceeded"#,
         #""code"\s*:\s*"?1308(?![0-9])"#,
+        #"reached (?:your monthly|today's) .*?(?:allowance|limit)"#,
+        #"Monthly Google AI Ultra allowance reached"#,
+        #"is not available on the Google AI Ultra plan"#,
         // Foundation and LLMKit error descriptions.
         #"\A(?:\d{3} )?1308:"#,
     ].joined(separator: "|"),

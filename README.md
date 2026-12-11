@@ -102,7 +102,7 @@ if latest != catalog.version {
 
 ## Versioning
 
-This port tracks the supported chat APIs and OAuth login flows from pi-mono tag `v1.8.0`. The selected catalog version is recorded in `Sources/LLMKit/Resources/catalog-pin.json`. LLMKit syncs periodically and can skip intermediate releases.
+This port tracks the supported chat APIs and OAuth login flows from pi-mono tag `v1.9.1`. Google Interactions and Google AI Ultra OAuth are not yet supported. The selected catalog version is recorded in `Sources/LLMKit/Resources/catalog-pin.json`. LLMKit syncs periodically and can skip intermediate releases.
 
 LLMKit release tags are independent of pi-ai versions. Tags use the release date as `YYYY.M.D` with no zero padding (for example `2026.11.15`); an LLMKit tag is not a claim of parity with a pi-ai release.
 

@@ -7,6 +7,7 @@
 
 ## Syncing with pi-ai
 
+- With each upstream update, add at least one meaningful test case that fills a gap in existing coverage. It can cover existing behavior; it need not exercise a change in that update. Extend an existing test when appropriate.
 - Keep only the current upstream snapshot in the git-ignored `vendor/` folder (`vendor/pi-mono` updated in place via git, `vendor/pi-ai` replaced in place on each sync):
 
   ```sh

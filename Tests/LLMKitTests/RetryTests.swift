@@ -7,6 +7,7 @@ import Testing
     @Test(arguments: [
         "525 SSL handshake failed",
         "Your request rate increased too quickly",
+        "429 rate limit exceeded for model gemini (limit: 10 requests per minute)",
         "The provider is temporarily unavailable. Retry shortly.",
         "The provider ended the response before it was complete.",
         "Provider finish_reason: error",
@@ -32,6 +33,10 @@ import Testing
         "429 subscription_sharing_usage_limit_exceeded",
         "429 subscription_sharing_workplace_individual_usage_limit_exceeded",
         #"429 {"code":"1308","message":"Usage limit reached."}"#,
+        "429 rate limit exceeded. You've reached your monthly Google AI Ultra allowance in third-party apps.",
+        "429 rate limit exceeded. You've reached today's Google AI Ultra limit.",
+        "429 rate limit exceeded. Monthly Google AI Ultra allowance reached (resets in 2 days).",
+        "429 rate limit exceeded. gemini is not available on the Google AI Ultra plan. Choose another model.",
         #"{"type":"api_error","message":"Monthly quota exceeded"}"#,
         "The provider is unavailable in your region",
         "Provider finish_reason: content_filter",
