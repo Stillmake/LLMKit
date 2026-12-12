@@ -68,6 +68,8 @@ public struct StreamOptions: Sendable {
     public var textVerbosity: String?
     /// Anthropic thinking display: `summarized` (default) or `omitted`.
     public var thinkingDisplay: String?
+    /// Map OAuth tool names to Claude Code's canonical names. Defaults to true.
+    public var claudeCodeToolNames: Bool
     /// Idle timeout between bytes of the response.
     public var timeout: Duration
     /// Retries for failed requests before the response starts (408, 409, 429, 5xx, network errors).
@@ -103,6 +105,7 @@ public struct StreamOptions: Sendable {
         reasoningSummary: String? = nil,
         textVerbosity: String? = nil,
         thinkingDisplay: String? = nil,
+        claudeCodeToolNames: Bool = true,
         timeout: Duration = .seconds(600),
         maxRetries: Int = 2,
         maxRetryDelay: Duration = .seconds(60),
@@ -129,6 +132,7 @@ public struct StreamOptions: Sendable {
         self.reasoningSummary = reasoningSummary
         self.textVerbosity = textVerbosity
         self.thinkingDisplay = thinkingDisplay
+        self.claudeCodeToolNames = claudeCodeToolNames
         self.timeout = timeout
         self.maxRetries = maxRetries
         self.maxRetryDelay = maxRetryDelay

@@ -413,6 +413,18 @@ import Testing
         #expect(catalog.generatedAt != nil)
     }
 
+    @Test func astra63HasUpstreamCapabilities() throws {
+        for provider in ["openai", "openai-codex"] {
+            let model = try #require(ModelCatalog.builtin.model(provider: provider, id: "gpt-6.3-astra"))
+            #expect(model.contextWindow == 272_000)
+            #expect(model.maxTokens == 128_000)
+            #expect(!model.supportedThinkingLevels.contains(.off))
+            #expect(model.compat?.supportsAdditionalTools == true)
+            #expect(model.compat?.supportsToolSearch == true)
+            #expect(model.compat?.supportsMidConvoEffort == true)
+        }
+    }
+
     @Test func snapshotRoundTrips() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -458,6 +470,32 @@ import Testing
         id: "deepseek-reasoner", api: .openAICompletions, provider: "deepseek", baseURL: "https://api.deepseek.com",
         reasoning: true, contextWindow: 128_000, maxTokens: 8_192
     )
+
+    @Test func qwenTokenPlanCatalogControlsThinking() throws {
+        let messages = Transcript.normalize(Context(messages: [.user(UserMessage("hi"))]))
+        for provider in ["qwen-token-plan", "qwen-token-plan-cn", "qwen-token-plan-individual", "qwen-token-plan-individual-cn"] {
+            let effortModel = try #require(ModelCatalog.builtin.model(provider: provider, id: "qwen3.8-flash"))
+            #expect(effortModel.clampThinkingLevel(.off) == .off)
+            let off = ResolvedOptions(model: effortModel, transcript: messages, options: StreamOptions(apiKey: "k", reasoning: .off), useEnvironment: false)
+            let offBody = try OpenAICompletions.requestBody(model: effortModel, messages: messages, options: off, compat: .init(model: effortModel))
+            #expect(offBody["enable_thinking"] == false)
+            #expect(offBody["reasoning_effort"] == nil)
+            #expect(offBody["thinking_budget"] == nil)
+
+            let medium = ResolvedOptions(model: effortModel, transcript: messages, options: StreamOptions(apiKey: "k", reasoning: .medium), useEnvironment: false)
+            let mediumBody = try OpenAICompletions.requestBody(model: effortModel, messages: messages, options: medium, compat: .init(model: effortModel))
+            #expect(mediumBody["enable_thinking"] == true)
+            #expect(mediumBody["reasoning_effort"] == "medium")
+            #expect(mediumBody["thinking_budget"] == nil)
+
+            let toggleModel = try #require(ModelCatalog.builtin.model(provider: provider, id: "qwen3.7-max"))
+            let toggle = ResolvedOptions(model: toggleModel, transcript: messages, options: StreamOptions(apiKey: "k", reasoning: .medium), useEnvironment: false)
+            let toggleBody = try OpenAICompletions.requestBody(model: toggleModel, messages: messages, options: toggle, compat: .init(model: toggleModel))
+            #expect(toggleBody["enable_thinking"] == true)
+            #expect(toggleBody["thinking_budget"] == 8192)
+            #expect(toggleBody["reasoning_effort"] == nil)
+        }
+    }
 
     @Test func deepSeekRequestUsesDetectedCompat() throws {
         let messages = Transcript.normalize(Context(systemPrompt: "Be brief.", messages: [.user(UserMessage("hi"))]))
@@ -889,6 +927,13 @@ final class StubSSEURLProtocol: URLProtocol, @unchecked Sendable {
         #expect(request["messages"]?.arrayValue?.last?["content"]?[0]?["tool"]?["definition"]?["name"] == "Read")
         #expect(reply.stopReason == .toolUse)
         #expect(reply.toolCalls.map(\.name) == ["read"])
+
+        let unmapped = try await send(model, context: history,
+            options: StreamOptions(apiKey: "sk-ant-oat-test", claudeCodeToolNames: false))
+        let unmappedRequest = try StubSSEURLProtocol.capturedJSON()
+        #expect(unmappedRequest["messages"]?.arrayValue?.last?["content"]?[0]?["tool"]?["definition"]?["name"] == "read")
+        #expect(unmapped.toolCalls.map(\.name) == ["Read"])
+        #expect(StubSSEURLProtocol.captured?.value(forHTTPHeaderField: "authorization") == "Bearer sk-ant-oat-test")
     }
 
     @Test func googleMapsContinuationToLength() async throws {

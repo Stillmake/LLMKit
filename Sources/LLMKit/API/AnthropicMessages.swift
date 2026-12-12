@@ -253,9 +253,10 @@ enum AnthropicMessages {
             throw LLMError.missingAPIKey(provider: model.provider)
         }
         // A Claude Pro/Max OAuth token must present the Claude Code identity: its headers, betas,
-        // system prompt, and Claude Code's canonical tool-name casing.
+        // system prompt, and by default Claude Code's canonical tool-name casing.
         let isOAuth = model.provider != "github-copilot" && options.apiKey?.contains("sk-ant-oat") == true
-        let wireToolName = { (name: String) in claudeCodeName(name, isOAuth: isOAuth) }
+        let claudeCodeToolNames = isOAuth && options.raw.claudeCodeToolNames
+        let wireToolName = { (name: String) in claudeCodeName(name, isOAuth: claudeCodeToolNames) }
 
         let retention = options.raw.cacheRetention
         var cacheControl: JSONValue?
@@ -413,7 +414,7 @@ enum AnthropicMessages {
             var wire = convertMessages(
                 messages,
                 model: model,
-                isOAuth: isOAuth,
+                isOAuth: claudeCodeToolNames,
                 allowEmptySignature: allowEmptySignature,
                 toolChanges: toolChanges
             )
@@ -569,7 +570,7 @@ enum AnthropicMessages {
                     let name = block["name"]?.stringValue ?? ""
                     blocks[index] = builder.openToolCall(
                         id: block["id"]?.stringValue ?? "",
-                        name: isOAuth ? currentTools.first { $0.name.lowercased() == name.lowercased() }?.name ?? name : name,
+                        name: claudeCodeToolNames ? currentTools.first { $0.name.lowercased() == name.lowercased() }?.name ?? name : name,
                         arguments: block["input"]?.objectValue ?? [:]
                     )
                 case "fallback" where builder.blocks.isEmpty:
@@ -644,7 +645,7 @@ enum AnthropicMessages {
                 thread: thread,
                 body: params,
                 output: output,
-                isOAuth: isOAuth,
+                isOAuth: claudeCodeToolNames,
                 allowEmptySignature: allowEmptySignature,
                 betas: betas
             )

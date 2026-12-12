@@ -230,6 +230,8 @@ public struct ModelCompat: Codable, Sendable, Hashable {
     // OpenAI Responses
     public var supportsExplicitPromptCacheMode: Bool?
     public var supportsMaxOutputTokens: Bool?
+    public var supportsAdditionalTools: Bool?
+    public var supportsToolSearch: Bool?
 
     // Anthropic Messages
     /// Allows native tool changes when mid-conversation system messages are also supported.
