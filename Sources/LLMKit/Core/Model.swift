@@ -198,6 +198,13 @@ public struct ModelCompat: Codable, Sendable, Hashable {
     public var sessionAffinityFormat: SessionAffinityFormat?
     public var promptCacheKeyMode: PromptCacheKeyMode?
 
+    // Google Generative AI
+    public enum ThinkingConfig: String, Codable, Sendable, Hashable {
+        case level, budget
+    }
+    public var thinkingConfig: ThinkingConfig?
+    public var requiresToolCallId: Bool?
+
     // OpenAI Chat Completions
     public var supportsStore: Bool?
     public var supportsReasoningEffort: Bool?

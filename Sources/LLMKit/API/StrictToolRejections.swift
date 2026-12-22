@@ -1,34 +1,29 @@
 import Foundation
 
-/// Sessions whose strict tools Claude rejected for exceeding its limits. Later requests send
-/// `strict: "prefer"` tools non-strict right away; trying strict again would only repeat the
-/// rejection and rewrite the tool definitions, missing the prompt cache.
-enum StrictToolLimits {
-    /// Claude rejects a request whose strict tools exceed its limits with one of these messages.
-    /// Observed limits: 20 strict tools, and 16 optional or union-typed parameters across all
-    /// strict tools.
-    private static let limitMessages = [
-        "The compiled grammar is too large",
-        "Too many strict tools (",
-        "Schemas contains too many parameters with union types (",
-    ]
-
+/// Claude can reject a strict schema before streaming or fail to follow it during generation.
+/// Only preferred strict tools are relaxed for subsequent requests in the same session.
+enum StrictToolRejections {
     private static let state = State()
 
-    /// Returns true when a provider error says the request's strict tools exceed its limits.
-    static func isLimitError(_ message: String) -> Bool {
-        limitMessages.contains { message.contains($0) }
+    static func reason(for message: String) -> String? {
+        if message.contains("The compiled grammar is too large")
+            || message.contains("Too many strict tools (")
+            || message.contains("Schemas contains too many parameters with union types (") {
+            return "strict_tool_limits_exceeded"
+        }
+        if message.contains("is not supported, because it is not a JSON Schema keyword") {
+            return "strict_tool_schema_unsupported"
+        }
+        return nil
     }
 
-    /// Records that a session's strict tools exceeded Claude's limits. Entries are capped so
-    /// library users that never clean up a session do not grow memory without bound.
-    static func markExceeded(_ sessionId: String?) {
+    static func markRejected(_ sessionId: String?) {
         guard let sessionId else { return }
         state.mark(sessionId)
     }
 
     /// Returns true when an earlier request of this session had its strict tools rejected.
-    static func hasExceeded(_ sessionId: String?) -> Bool {
+    static func hasRejected(_ sessionId: String?) -> Bool {
         guard let sessionId else { return false }
         return state.contains(sessionId)
     }

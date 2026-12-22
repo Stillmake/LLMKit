@@ -93,7 +93,10 @@ public enum AuthPrompt: Sendable, Hashable {
         public var label: String
         public var description: String?
 
-        public init(id: String, label: String, description: String? = nil) {
+        public var isDefault: Bool
+
+        public init(id: String, label: String, description: String? = nil, isDefault: Bool = false) {
+            self.isDefault = isDefault
             self.id = id
             self.label = label
             self.description = description

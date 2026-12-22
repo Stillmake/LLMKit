@@ -14,7 +14,7 @@ struct OpenAICodexOAuth: OAuthProvider {
 
     func login(_ interaction: AuthInteraction, options: LoginOptions) async throws -> OAuthCredential {
         let method = try await interaction.prompt(.select(message: "Select OpenAI Codex login method:", options: [
-            .init(id: "browser", label: "Browser login (default)"),
+            .init(id: "browser", label: "Browser login (default)", isDefault: true),
             .init(id: "device_code", label: "Device code login (headless)"),
         ]))
         switch method {

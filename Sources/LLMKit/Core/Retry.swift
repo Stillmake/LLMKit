@@ -26,6 +26,7 @@ private let nonRetryableProviderLimitErrorPattern = try! NSRegularExpression(
 private let retryableProviderErrorPattern = try! NSRegularExpression(
     pattern: [
         #"overloaded"#,
+        #"schema_enforcement_failed"#,
         #"server_busy"#,
         #"servers are currently busy"#,
         #"currently experiencing high demand"#,

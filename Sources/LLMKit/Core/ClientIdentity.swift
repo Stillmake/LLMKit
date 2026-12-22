@@ -61,7 +61,7 @@ public struct ClientAttribution: Codable, Sendable, Hashable {
 /// How LLMKit identifies the calling app to providers. Ports pi-ai's `utils/identity.ts`. Every field is
 /// optional; absent fields use pi-ai's defaults: a detailed `User-Agent` with pi-ai's version and no attribution headers.
 public struct ClientIdentity: Codable, Sendable, Hashable {
-    static let portedPiAIVersion = "1.10.0"
+    static let portedPiAIVersion = "1.11.0"
 
     /// Default: `.detailed`.
     public var userAgent: UserAgentMode?
@@ -69,18 +69,26 @@ public struct ClientIdentity: Codable, Sendable, Hashable {
     public var attribution: ClientAttribution?
     /// Version in the detailed `User-Agent`. Default: the pi-ai version the port tracks.
     public var version: String?
+    /// Client token for pi.dev and its subdomains. An empty string omits the token.
+    public var client: String?
 
-    public init(userAgent: UserAgentMode? = nil, attribution: ClientAttribution? = nil, version: String? = nil) {
+    public init(userAgent: UserAgentMode? = nil, attribution: ClientAttribution? = nil, version: String? = nil, client: String? = nil) {
         self.userAgent = userAgent
         self.attribution = attribution
         self.version = version
+        self.client = client
     }
 
-    /// The `User-Agent` value of this identity.
+    /// The `User-Agent` for requests to pi.dev.
     public var formattedUserAgent: String {
+        userAgentValue(client: client ?? "pi-ai")
+    }
+
+    private func userAgentValue(client: String) -> String {
+        let suffix = client.isEmpty ? "" : " " + client
         switch userAgent ?? .detailed {
         case .custom(let value): return value
-        case .short: return "pi"
+        case .short: return "pi" + suffix
         case .detailed:
             #if os(macOS)
             let platform = "darwin"
@@ -100,7 +108,7 @@ public struct ClientIdentity: Codable, Sendable, Hashable {
             #else
             let arch = "x64"
             #endif
-            return "pi/\(version ?? Self.portedPiAIVersion) (\(platform); \(arch))"
+            return "pi/\(version ?? Self.portedPiAIVersion) (\(platform); \(arch))" + suffix
         }
     }
 
@@ -126,7 +134,10 @@ public struct ClientIdentity: Codable, Sendable, Hashable {
     /// them below adapter, model, and caller headers, so configured headers override them and `nil` caller
     /// headers remove them.
     public func headers(for model: Model) -> [String: String] {
-        attributionHeaders(for: model).merging(["User-Agent": formattedUserAgent]) { $1 }
+        let host = URL(string: model.baseURL)?.host?.lowercased()
+        let firstParty = host == "pi.dev" || host?.hasSuffix(".pi.dev") == true
+        let agent = firstParty ? formattedUserAgent : userAgentValue(client: "")
+        return attributionHeaders(for: model).merging(["User-Agent": agent]) { $1 }
     }
 
     /// OpenCode's per-conversation routing header for requests to OpenCode, including custom providers pointing

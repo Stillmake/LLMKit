@@ -537,9 +537,19 @@ import Testing
     }
 
     @Test func formatsUserAgents() {
-        #expect(ClientIdentity(version: "9.9.9").formattedUserAgent.wholeMatch(of: /pi\/9\.9\.9 \([a-z]+; [a-z0-9]+\)/) != nil)
-        #expect(ClientIdentity(userAgent: .short, version: "9.9.9").formattedUserAgent == "pi")
+        #expect(ClientIdentity(version: "9.9.9").formattedUserAgent.wholeMatch(of: /pi\/9\.9\.9 \([a-z]+; [a-z0-9]+\) pi-ai/) != nil)
+        #expect(ClientIdentity(userAgent: .short, version: "9.9.9").formattedUserAgent == "pi pi-ai")
         #expect(ClientIdentity(userAgent: .custom("acme/1.0")).formattedUserAgent == "acme/1.0")
+    }
+
+    @Test func scopesClientTokenToPiHosts() {
+        let identity = ClientIdentity(userAgent: .short, client: "desktop")
+        for host in ["pi.dev", "radius.pi.dev"] {
+            #expect(identity.headers(for: model("custom", "https://\(host)/v1"))["User-Agent"] == "pi desktop")
+        }
+        for host in ["notpi.dev", "pi.dev.example.com"] {
+            #expect(identity.headers(for: model("custom", "https://\(host)/v1"))["User-Agent"] == "pi")
+        }
     }
 
     @Test func encodesUserAgentModesAsPiAIJSON() throws {
@@ -551,7 +561,7 @@ import Testing
     @Test func sendsNoAttributionUnlessEnabled() {
         let openRouter = model("openrouter", "https://openrouter.ai/api/v1")
         #expect(ClientIdentity().attributionHeaders(for: openRouter).isEmpty)
-        #expect(ClientIdentity().headers(for: openRouter) == ["User-Agent": ClientIdentity().formattedUserAgent])
+        #expect(ClientIdentity().headers(for: openRouter) == ["User-Agent": ClientIdentity(client: "").formattedUserAgent])
     }
 
     @Test func attributesOpenRouterRequests() {
@@ -800,6 +810,41 @@ final class StubSSEURLProtocol: URLProtocol, @unchecked Sendable {
         #expect(message.providerThinkingLevel == nil)
     }
 
+    @Test func anthropicSchemaFailureRelaxesOnlyPreferredToolsForTheSession() async throws {
+        StubSSEURLProtocol.payload = #"""
+            event: message_start
+            data: {"type":"message_start","message":{"id":"msg_1","usage":{"input_tokens":1}}}
+
+            event: message_delta
+            data: {"type":"message_delta","delta":{"stop_reason":"schema_enforcement_failed"}}
+
+            event: message_stop
+            data: {"type":"message_stop"}
+
+            """#
+        var compat = ModelCompat()
+        compat.supportsStrictTools = true
+        let model = Model(id: "claude-test", api: .anthropicMessages, provider: "anthropic",
+                          baseURL: "https://api.anthropic.com", maxTokens: 100, compat: compat)
+        let schema: JSONValue = ["type": "object", "properties": ["q": ["type": "string"]]]
+        let history = Context(messages: [.user(UserMessage("hi"))], tools: [
+            Tool(name: "lookup", description: "", parameters: schema, strict: .prefer),
+            Tool(name: "search", description: "", parameters: schema, strict: .require),
+        ])
+        let session = UUID().uuidString
+        defer { LLM.cleanupSessionResources(session) }
+        let options = StreamOptions(sessionId: session)
+        let message = try await send(model, context: history, options: options)
+        #expect(LLM.isRetryableAssistantError(message))
+        #expect(message.diagnostics?.last?.details?["reason"] == "schema_enforcement_failed")
+        #expect(try StubSSEURLProtocol.capturedJSON()["tools"]?[0]?["strict"] == true)
+
+        _ = try await send(model, context: history, options: options)
+        let retry = try StubSSEURLProtocol.capturedJSON()
+        #expect(retry["tools"]?[0]?["strict"] == nil)
+        #expect(retry["tools"]?[1]?["strict"] == true)
+    }
+
     @Test func anthropicNonStrictToolSchemasKeepRootAdditionalProperties() async throws {
         StubSSEURLProtocol.payload = #"""
             event: message_start
@@ -1018,6 +1063,24 @@ final class StubSSEURLProtocol: URLProtocol, @unchecked Sendable {
         #expect(request["generationConfig"]?["thinkingConfig"]?["thinkingLevel"] == "XHIGH")
         #expect(message.stopReason == .error)
         #expect(message.errorMessage == "Google prompt blocked: SAFETY. Safety rating: HARM_CATEGORY_DANGEROUS_CONTENT (HIGH)")
+    }
+
+    @Test func googleUsesCatalogFlagsForVersionlessModelIDs() async throws {
+        StubSSEURLProtocol.payload = #"""
+            data: {"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]},"finishReason":"STOP"}]}
+
+            """#
+        let model = try #require(ModelCatalog.builtin.model(provider: "google", id: "gemini-helium"))
+        var previous = AssistantMessage(model: model)
+        previous.stopReason = .toolUse
+        previous.content = [.toolCall(ToolCall(id: "call_1", name: "lookup", arguments: [:]))]
+        let result = ToolResultMessage(toolCallId: "call_1", toolName: "lookup", content: [.text(TextContent("found"))])
+        let history = Context(messages: [.user(UserMessage("hi")), .assistant(previous), .toolResult(result)])
+        _ = try await send(model, context: history, options: StreamOptions(reasoning: .high))
+        let request = try StubSSEURLProtocol.capturedJSON()
+        #expect(request["generationConfig"]?["thinkingConfig"]?["thinkingLevel"] == "HIGH")
+        #expect(request["contents"]?[1]?["parts"]?[0]?["functionCall"]?["id"] == "call_1")
+        #expect(request["contents"]?[2]?["parts"]?[0]?["functionResponse"]?["id"] == "call_1")
     }
 
     @Test func googlePreservesURLSafeBase64ThoughtSignatures() async throws {

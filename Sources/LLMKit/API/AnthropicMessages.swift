@@ -472,12 +472,21 @@ enum AnthropicMessages {
             return (body, hasPreferredStrictTools)
         }
 
-        var disablePreferredStrictTools = StrictToolLimits.hasExceeded(options.raw.sessionId)
+        func recordStrictToolRejection(_ reason: String) {
+            StrictToolRejections.markRejected(options.raw.sessionId)
+            builder.message.diagnostics = (builder.message.diagnostics ?? []) + [
+                AssistantMessageDiagnostic(type: "anthropic_strict_tools_fallback", details: ["reason": .string(reason)])
+            ]
+        }
+
+        var hasPreferredStrictTools = false
+        var disablePreferredStrictTools = StrictToolRejections.hasRejected(options.raw.sessionId)
         var received: URLSession.AsyncBytes?
         var params: JSONObject = [:]
         var thread: PreparedThreadRequest?
         while true {
             var built = try buildBody(disablePreferredStrictTools: disablePreferredStrictTools)
+            hasPreferredStrictTools = built.hasPreferredStrictTools
             let payload = options.finalize(&built.body, model: model, applySamplingParams: false)
             guard let paramsValue = payload.objectValue else {
                 throw LLMError.invalidRequest("Anthropic request payload must be a JSON object")
@@ -511,11 +520,11 @@ enum AnthropicMessages {
             } catch let error as LLMError {
                 if case .http(_, let message, _) = error,
                     !disablePreferredStrictTools,
-                    built.hasPreferredStrictTools,
-                    StrictToolLimits.isLimitError(message)
+                    hasPreferredStrictTools,
+                    let reason = StrictToolRejections.reason(for: message)
                 {
                     disablePreferredStrictTools = true
-                    StrictToolLimits.markExceeded(options.raw.sessionId)
+                    recordStrictToolRejection(reason)
                     continue
                 }
                 throw error
@@ -606,6 +615,9 @@ enum AnthropicMessages {
                     case "end_turn", "pause_turn", "stop_sequence": builder.message.stopReason = .stop
                     case "max_tokens": builder.message.stopReason = .length
                     case "tool_use": builder.message.stopReason = .toolUse
+                    case "schema_enforcement_failed":
+                        builder.message.stopReason = .error
+                        builder.message.errorMessage = "Claude's output did not match a strict schema (schema_enforcement_failed); the request can be sent again"
                     case "refusal":
                         builder.message.stopReason = .error
                         builder.message.errorMessage = data["delta"]?["stop_details"]?["explanation"]?.stringValue
@@ -634,6 +646,9 @@ enum AnthropicMessages {
             }
         }
         if sawStart, !sawStop { throw LLMError.protocolViolation("Anthropic stream ended before message_stop") }
+        if builder.message.rawStopReason == "schema_enforcement_failed", hasPreferredStrictTools {
+            recordStrictToolRejection("schema_enforcement_failed")
+        }
         if builder.message.stopReason == .aborted || builder.message.stopReason == .error {
             throw LLMError.provider(builder.message.errorMessage ?? "An unknown error occurred")
         }

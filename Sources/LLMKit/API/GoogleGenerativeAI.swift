@@ -18,8 +18,10 @@ enum GoogleGenerativeAI {
         if model.reasoning {
             // Gemini 3 and Gemma 4 take a discrete level; Gemini 2.5 takes a token budget.
             let id = model.id.lowercased()
-            let usesThinkingLevel = id.contains(/gemini-3(?:\.\d+)?-(?:pro|flash)/) || (geminiMajorVersion ?? 0) >= 4
+            let usesThinkingLevel = model.compat?.thinkingConfig.map { $0 == .level } ?? (
+                id.contains(/gemini-3(?:\.\d+)?-(?:pro|flash)/) || (geminiMajorVersion ?? 0) >= 4
                 || id == "gemini-flash-latest" || id == "gemini-flash-lite-latest" || id.contains(/gemma-?4/)
+            )
             func googleLevel(_ level: ThinkingLevel) throws -> ThinkingLevel {
                 let mapped = (model.thinkingValue(for: level) ?? level.rawValue).lowercased()
                 guard let resolved = ThinkingLevel(rawValue: mapped), resolved != .off, resolved != .max else {
@@ -62,7 +64,9 @@ enum GoogleGenerativeAI {
         }
 
         // Claude and gpt-oss behind Google APIs, and Gemini 3+, need explicit tool-call ids.
-        let requiresToolCallId = model.id.hasPrefix("claude-") || model.id.hasPrefix("gpt-oss-") || (geminiMajorVersion ?? 0) >= 3
+        let requiresToolCallId = model.compat?.requiresToolCallId ?? (
+            model.id.hasPrefix("claude-") || model.id.hasPrefix("gpt-oss-") || (geminiMajorVersion ?? 0) >= 3
+        )
         let supportsMultimodalFunctionResponse = geminiMajorVersion.map { $0 >= 3 } ?? true
         let conversation = Transcript.initialSystemMessage(messages) == nil ? messages : Array(messages.dropFirst())
         let transformed = Transcript.transform(conversation, for: model) { id, _ in
